@@ -1,0 +1,334 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// Core entities
+model User {
+  id             String    @id @default(cuid())
+  clerkId        String    @unique
+  email          String    @unique
+  name           String?
+  avatarUrl      String?
+  role           Role      @default(EMPLOYEE)
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+  managerId      String?
+  manager        User?     @relation("ManagerReports", fields: [managerId], references: [id])
+  reports        User[]    @relation("ManagerReports")
+  projects       ProjectMember[]
+  assignedTasks  JiraIssue[] @relation("AssignedTo")
+  followUps      FollowUp[]
+  notifications  Notification[]
+  chatConversations ChatConversation[]
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+enum Role {
+  EMPLOYEE
+  MANAGER
+  EXECUTIVE
+}
+
+model Organization {
+  id             String   @id @default(cuid())
+  name           String
+  slug           String   @unique
+  users          User[]
+  projects       Project[]
+  slackWorkspace SlackWorkspace?
+  jiraConfig     JiraConfig?
+  createdAt      DateTime @default(now())
+}
+
+model Project {
+  id             String   @id @default(cuid())
+  name           String
+  description    String?
+  status         ProjectStatus @default(ACTIVE)
+  healthScore    Int      @default(100)
+  riskScore      Int      @default(0)
+  completionPct  Float    @default(0)
+  priority       String   @default("medium")
+  startDate      DateTime?
+  targetDate     DateTime?
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  jiraProjectId  String?
+  jiraProject    JiraProject? @relation(fields: [jiraProjectId], references: [id])
+  members        ProjectMember[]
+  updates        ProjectUpdate[]
+  blockers       Blocker[]
+  risks          Risk[]
+  predictions    AIPrediction[]
+  followUps      FollowUp[]
+  milestones     Milestone[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+  AT_RISK
+}
+
+model ProjectMember {
+  id        String  @id @default(cuid())
+  userId    String
+  user      User    @relation(fields: [userId], references: [id])
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id])
+  role      String  @default("member")
+  @@unique([userId, projectId])
+}
+
+model Milestone {
+  id          String   @id @default(cuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id])
+  title       String
+  description String?
+  dueDate     DateTime?
+  completed   Boolean  @default(false)
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+}
+
+// Jira Integration
+model JiraConfig {
+  id             String   @id @default(cuid())
+  organizationId String   @unique
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  cloudId        String
+  accessToken    String
+  refreshToken   String?
+  siteUrl        String
+  syncedAt       DateTime?
+}
+
+model JiraProject {
+  id        String   @id @default(cuid())
+  jiraId    String   @unique
+  key       String
+  name      String
+  projects  Project[]
+  issues    JiraIssue[]
+  sprints   JiraSprint[]
+  syncedAt  DateTime?
+}
+
+model JiraIssue {
+  id          String   @id @default(cuid())
+  jiraId      String   @unique
+  key         String
+  summary     String
+  description String?
+  status      String
+  priority    String?
+  issueType   String
+  assigneeId  String?
+  assignee    User?    @relation("AssignedTo", fields: [assigneeId], references: [id])
+  projectId   String
+  project     JiraProject @relation(fields: [projectId], references: [id])
+  sprintId    String?
+  sprint      JiraSprint? @relation(fields: [sprintId], references: [id])
+  storyPoints Int?
+  dueDate     DateTime?
+  createdAt   DateTime
+  updatedAt   DateTime
+  syncedAt    DateTime?
+}
+
+model JiraSprint {
+  id        String   @id @default(cuid())
+  jiraId    String   @unique
+  name      String
+  state     String
+  startDate DateTime?
+  endDate   DateTime?
+  projectId String
+  project   JiraProject @relation(fields: [projectId], references: [id])
+  issues    JiraIssue[]
+}
+
+// Slack Integration
+model SlackWorkspace {
+  id             String   @id @default(cuid())
+  organizationId String   @unique
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  teamId         String   @unique
+  teamName       String
+  accessToken    String
+  botUserId      String?
+  channels       SlackChannel[]
+  messages       SlackMessage[]
+}
+
+model SlackChannel {
+  id          String   @id @default(cuid())
+  channelId   String   @unique
+  name        String
+  workspaceId String
+  workspace   SlackWorkspace @relation(fields: [workspaceId], references: [id])
+  isMonitored Boolean  @default(false)
+  messages    SlackMessage[]
+}
+
+model SlackMessage {
+  id            String   @id @default(cuid())
+  messageTs     String
+  text          String
+  userId        String?
+  channelId     String
+  channel       SlackChannel @relation(fields: [channelId], references: [id])
+  workspaceId   String
+  workspace     SlackWorkspace @relation(fields: [workspaceId], references: [id])
+  detectedTasks AIDetectedTask[]
+  createdAt     DateTime @default(now())
+}
+
+// AI Features
+model AIDetectedTask {
+  id              String   @id @default(cuid())
+  title           String
+  description     String?
+  assignee        String?
+  deadline        DateTime?
+  confidence      Float
+  status          TaskStatus @default(PENDING)
+  sourceMessageId String?
+  sourceMessage   SlackMessage? @relation(fields: [sourceMessageId], references: [id])
+  projectContext  String?
+  createdAt       DateTime @default(now())
+}
+
+enum TaskStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CREATED
+}
+
+model AIPrediction {
+  id              String   @id @default(cuid())
+  projectId       String
+  project         Project  @relation(fields: [projectId], references: [id])
+  type            String   // delay, risk, resource
+  prediction      String
+  confidence      Float
+  recommendations String?
+  createdAt       DateTime @default(now())
+}
+
+model ChatConversation {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  title     String?
+  messages  ChatMessage[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ChatMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id])
+  role           String   // user, assistant
+  content        String
+  citations      String?  // JSON array of sources
+  createdAt      DateTime @default(now())
+}
+
+// Follow-up System
+model FollowUp {
+  id          String   @id @default(cuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id])
+  managerId   String
+  manager     User     @relation(fields: [managerId], references: [id])
+  status      FollowUpStatus @default(PENDING)
+  scheduledAt DateTime
+  sentAt      DateTime?
+  response    String?
+  respondedAt DateTime?
+  progress    String?
+  blockers    String?
+  risks       String?
+  createdAt   DateTime @default(now())
+}
+
+enum FollowUpStatus {
+  PENDING
+  SENT
+  RESPONDED
+  OVERDUE
+}
+
+// Project Updates
+model ProjectUpdate {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id])
+  content   String
+  type      String   // progress, blocker, risk, milestone
+  authorId  String?
+  createdAt DateTime @default(now())
+}
+
+model Blocker {
+  id          String   @id @default(cuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id])
+  title       String
+  description String?
+  severity    String   // low, medium, high, critical
+  status      String   @default("active")
+  resolvedAt  DateTime?
+  createdAt   DateTime @default(now())
+}
+
+model Risk {
+  id          String   @id @default(cuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id])
+  title       String
+  description String?
+  likelihood  String   // low, medium, high
+  impact      String   // low, medium, high
+  mitigation  String?
+  status      String   @default("identified")
+  createdAt   DateTime @default(now())
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  type      String
+  title     String
+  message   String
+  read      Boolean  @default(false)
+  link      String?
+  createdAt DateTime @default(now())
+}
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  entityType String
+  entityId   String
+  action     String
+  userId     String?
+  metadata   String?  // JSON
+  createdAt  DateTime @default(now())
+}
